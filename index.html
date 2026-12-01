@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>ESH KPI 모니터링 v4.3</title>
+<title>ESH KPI 모니터링 v4.7</title>
 <meta name="color-scheme" content="dark light">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <script>try{var t=localStorage.getItem("yess-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
@@ -147,6 +147,22 @@ td.ed{padding:3px 5px}
 .cal-day.exc{background:var(--exc-bg);color:var(--exc-tx);cursor:pointer}.cal-day.exc:hover{background:var(--exc-bg)}
 .cal-day.wknd{opacity:.55}.cal-day.empty,.cal-day.future{background:none;opacity:.25}
 .cal-count{font-size:9px;opacity:.8}
+.cal-grid.wk{grid-template-columns:repeat(7,1fr) 66px}
+.cal-wk{border-radius:5px;font-size:12px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:34px;line-height:1.2}
+.cal-wk span{font-size:9px;font-weight:600;opacity:.85}
+.cal-wk.ok{background:var(--ok-bg);color:var(--ok-tx);border:1px solid var(--ok-tx)}
+.cal-wk.bad{background:var(--bad-bg);color:var(--bad-tx);border:1px solid var(--bad-tx)}
+.cal-wk.run{background:var(--wait-bg);color:var(--wait-tx);border:1px dashed var(--wait-tx)}
+.cal-wk.na{background:var(--sf2);color:var(--tx3)}
+.cal-day.om .dn{font-size:10px;opacity:.75}
+.cal-day.na{opacity:.35}
+.cal-scroll{max-height:460px;overflow-y:auto;padding-right:4px;border-top:1px solid var(--bd);border-bottom:1px solid var(--bd);padding-top:8px;margin-bottom:12px;scroll-behavior:smooth}
+.cal-mon-hd{position:sticky;top:-8px;z-index:2;background:var(--sf);padding:4px 0}
+.cal-mon-hd .cur{font-size:10px;font-weight:700;color:var(--bp-ink);background:var(--bl);padding:1px 7px;border-radius:10px;margin-left:6px}
+.cal-day.focus{outline:2px solid var(--bl);outline-offset:-2px}
+.cal-more{display:block;width:100%;margin-bottom:10px;font-size:12px;padding:6px;border:1px dashed var(--bd);border-radius:var(--rs);background:var(--sf2);color:var(--tx2);cursor:pointer;font-family:inherit}
+.cal-more:hover{border-color:var(--bl);color:var(--bl)}
+.cal-note{font-size:11px;color:var(--tx3);background:var(--sf2);border-radius:var(--rs);padding:5px 9px;margin-top:6px}
 .miss-item{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-radius:var(--rs);background:var(--sf2);margin-bottom:4px;font-size:13px}
 .miss-date{color:var(--tx2)}
 .pw-hint{font-size:12px;color:var(--rd);margin-top:6px}
@@ -485,7 +501,7 @@ tbody td{font-size:13.5px}
         <span style="font-size:13px;color:var(--tx2)">~</span>
         <span style="font-size:12px;color:var(--tx2);white-space:nowrap">종료일</span>
         <input type="date" id="ct">
-        <button class="btn bsm bp" onclick="recomp()">조회</button>
+        <button class="btn bsm bp" onclick="custQuery()">조회</button>
       </div>
       <div class="psep"></div>
       <select id="f-site" class="psel" onchange="rDash()"><option value="">전체 사업장</option></select>
@@ -533,7 +549,7 @@ tbody td{font-size:13.5px}
       <th>사번</th><th onclick="srt('name')">성명 ↕</th>
       <th onclick="srt('period')">기간 ↕</th>
       <th onclick="srt('cnt')">실접속 ↕</th><th onclick="srt('excCnt')">면제 ↕</th>
-      <th onclick="srt('total')">합계 ↕</th><th>목표</th>
+      <th onclick="srt('total')">합계 ↕</th><th title="주간: 목표 횟수 / 그 외: 달성 주 / 대상 주">목표·달성주</th>
       <th onclick="srt('ok')" title="상태 정렬">상태 ↕</th>
       <th title="개인별 달력·미접속 날짜·소명현황 조회">상세</th>
     </tr></thead>
@@ -638,6 +654,8 @@ tbody td{font-size:13.5px}
       <div class="psep"></div>
       <input type="text" id="exq" placeholder="성명·사번" style="width:120px" oninput="rExcuse()">
       <span class="tag" id="exsum" style="margin-left:auto">-</span>
+      <button class="btn bp bsm" id="ex-bulk-btn" style="display:none" onclick="exBulkApproveSel()">✓ 선택 일괄승인 (<b id="ex-bulk-cnt">0</b>)</button>
+      <button class="btn bsm" id="ex-bulk-clr" style="display:none" onclick="G.exSel.clear();rExcuse()">선택 해제</button>
     </div>
 
     <!-- 사업장별 섹션 -->
@@ -1031,7 +1049,173 @@ function ymdAdd(s,n){const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);re
 function mondayOfY(s){const d=new Date(s+'T00:00:00');d.setDate(d.getDate()-((d.getDay()+6)%7));return fmtD(d);}
 function effStart(sd){if(!sd)return'';const m=mondayOfY(sd);return m===sd?sd:ymdAdd(m,7);}
 function effEnd(ed){if(!ed)return'';const m=mondayOfY(ed);return ymdAdd(m,6)===ed?ed:ymdAdd(m,-1);}
+// ══ 주 단위 판정 공통 (v4.5) ══════════════════════════════════
+// 규칙: 판정은 항상 주(월~일) 단위 · 두 달에 걸친 주는 목요일이 속한 달로 귀속
+//       월간·분기·반기·연간 = 귀속된 주를 모두 달성해야 달성 (엄격형)
+function weeksOf(from,to){
+  const out=[];
+  for(let ws=mondayOfY(from);ws<=to;ws=ymdAdd(ws,7)){const th=ymdAdd(ws,3);if(th>=from&&th<=to)out.push(ws);}
+  return out;
+}
+function kpiFirstWeek(){return KPI_START_DATE?effStart(KPI_START_DATE):'';}
+function weekInScope(ws,incRunning){const k=kpiFirstWeek(),t=fmtD(new Date());return(!k||ws>=k)&&(incRunning?ws<=t:ymdAdd(ws,6)<t);}
+function weekCovered(ws){
+  if(G.fastMode&&ws<effCU())return !G.sumFrom||ws>=G.sumFrom;
+  return !G.loadFrom||ws>=G.loadFrom;
+}
+function refRowForWeek(empno,ws){
+  const we=ymdAdd(ws,6);let hit=null;
+  for(const q of refForCalc())if(q.empno===empno){const es=effStart(q.startDate),ee=effEnd(q.endDate);if((!es||ws>=es)&&(!ee||we<=ee))hit=q;}
+  return hit;
+}
+function weekLabel(ws){const th=ymdAdd(ws,3);return`${Number(th.slice(5,7))}월 ${Math.ceil(Number(th.slice(8,10))/7)}주차`;}
+function md(d){return`${Number(d.slice(5,7))}/${Number(d.slice(8,10))}`;}
+function personData(empno){
+  const ld=new Set([...G.rawLog.keys()].filter(k=>k.startsWith(empno+'|')).map(k=>k.split('|')[1]));
+  const ed=new Set([...G.excuses.keys()].filter(k=>k.startsWith(empno+'|')).map(k=>k.split('|')[1]));
+  const HM=holidayMap();for(const d of HM.keys())ed.add(d);
+  const pd=new Set([...G.pendingExcuses.keys()].filter(k=>k.startsWith(empno+'|')&&G.pendingExcuses.get(k)._status==='pending').map(k=>k.split('|')[1]));
+  const rd=new Map([...G.pendingExcuses.entries()].filter(([k,v])=>k.startsWith(empno+'|')&&v._status==='rejected').map(([k,v])=>[k.split('|')[1],v]));
+  return{ld,ed,HM,pd,rd};
+}
+// 개인 평가: periods=[{from,to}] → 주별 결과 + 기간 판정(엄격형)
+function evalPerson(empno,D,periods,incRun){
+  const today=fmtD(new Date()),k=kpiFirstWeek();
+  let tC=0,tE=0,okP=0,nP=0,wOk=0,wN=0;const weeks=[];
+  for(const p of periods){
+    let pOk=0,pN=0;
+    for(const ws of weeksOf(p.from,p.to)){
+      if(k&&ws<k)continue;
+      let c=0,x=0;
+      for(let i=0;i<7;i++){const d=ymdAdd(ws,i);if(D.ld.has(d))c++;else if(D.ed.has(d))x++;}
+      const elig=!!refRowForWeek(empno,ws),fut=ws>today,run=!fut&&ymdAdd(ws,6)>=today;
+      weeks.push({ws,c,x,elig,fut,run,ok:c+x>=KPI_WEEK});
+      if(!elig||fut||(run&&!incRun))continue;
+      tC+=c;tE+=x;pN++;if(c+x>=KPI_WEEK)pOk++;
+    }
+    if(pN){nP++;if(pOk===pN)okP++;}
+    wOk+=pOk;wN+=pN;
+  }
+  return{tC,tE,okP,nP,wOk,wN,weeks,incRun:!!incRun};
+}
+// 주 단위 달력 (월요일 시작, 줄 끝에 주간 판정)
+function renderWeekCal(empno,person,D,EV,iv,opt){
+  opt=opt||{};
+  const today=fmtD(new Date());
+  const sfx=iv?`;G.drill={empno:'${empno}',_iv:true}`:'';
+  const shown=new Set(EV.weeks.map(w=>w.ws));
+  const groups=new Map();
+  for(const w of EV.weeks){const ym=ymdAdd(w.ws,3).slice(0,7);if(!groups.has(ym))groups.set(ym,[]);groups.get(ym).push(w);}
+  let h='';
+  for(const[ym,ws] of groups){
+    const[y,m]=ym.split('-').map(Number);
+    const inSel=opt.hl&&opt.hl.some(p=>ws.some(w=>ymdAdd(w.ws,3)>=p.from&&ymdAdd(w.ws,3)<=p.to));
+    h+=`<div style="margin-bottom:14px"${opt.idp?` id="${opt.idp}${ym}"`:''}><div class="cal-mon-hd" style="font-size:13px;font-weight:600;margin-bottom:6px">${y}년 ${m}월${inSel?'<span class="cur">조회 기간</span>':''} <span style="font-size:11px;color:var(--tx3);font-weight:400">${md(ws[0].ws)} ~ ${md(ymdAdd(ws[ws.length-1].ws,6))} · ${ws.length}주</span></div>
+      <div class="cal-grid wk">${['월','화','수','목','금','토','일','주간 판정'].map(v=>`<div class="cal-hd">${v}</div>`).join('')}`;
+    for(const w of ws){
+      const wc=w.c+w.x,done=wc>=KPI_WEEK;
+      for(let i=0;i<7;i++){
+        const dt=ymdAdd(w.ws,i),isWk=i>=5,isFut=dt>today,om=dt.slice(0,7)!==ym;
+        const num=om?md(dt):String(Number(dt.slice(8,10)));
+        const isLog=D.ld.has(dt),isExc=D.ed.has(dt)&&!isLog,isPend=D.pd.has(dt)&&!isLog&&!isExc,isRej=D.rd.has(dt)&&!isLog&&!isExc&&!isPend;
+        const isHol=isExc&&D.HM.has(dt)&&!G.excuses.has(`${empno}|${dt}`);
+        let cls='cal-day'+(om?' om':'')+(opt.focus===dt?' focus':''),extra='';
+        if(!w.elig){cls+=' na'+(isLog?' ok':'');extra='title="대상 적용기간 밖의 주"';}
+        else if(isFut)cls+=' future';
+        else if(isExc){cls+=` exc${isWk?' wknd':''}`;extra=isHol?`title="전사 면제일: ${esc(D.HM.get(dt))}"`:`onclick="delExcuse('${empno}|${dt}')${iv?';runIndiv()':''}" title="면제 취소"`;}
+        else if(isPend){cls+=` pend${isWk?' wknd':''}`;extra=`onclick="openExcuseM('${empno}','${dt}','${esc(person.name)}','${esc(person.site)}','${esc(person.dept)}',${wc})${sfx}" title="소명 대기 중"`;}
+        else if(isRej){cls+=done?` rej${isWk?' wknd':''}`:` rej msel${isWk?' wknd':''}`;extra=done?`title="주간 목표 달성 — 소명 불필요"`:`data-ms="${dt}" title="반려됨 — 클릭/드래그로 선택 후 재소명"`;}
+        else if(isLog){cls+=` ok${isWk?' wknd':''}`;}
+        else{cls+=done?` miss${isWk?' wknd':''}`:` miss msel${isWk?' wknd':''}`;extra=done?`title="주간 목표 달성 — 소명 불필요"`:`data-ms="${dt}" title="클릭/드래그로 여러 날짜 선택 → 일괄 소명"`;}
+        const sub=isExc?`<span class="cal-count">${isHol?esc(D.HM.get(dt)).slice(0,4):'면제'}</span>`:isPend?'<span class="cal-count">대기</span>':isRej?'<span class="cal-count">반려</span>':isLog?'<span class="cal-count">✓</span>':'';
+        h+=`<div class="${cls}" ${extra}><span class="dn">${num}</span>${sub}</div>`;
+      }
+      let b;
+      if(!w.elig)b='<div class="cal-wk na">대상외</div>';
+      else if(w.fut)b='<div class="cal-wk na">-</div>';
+      else{const run=ymdAdd(w.ws,6)>=today;b=`<div class="cal-wk ${done?'ok':run?'run':'bad'}" title="${weekLabel(w.ws)}">${wc}/${KPI_WEEK}<span>${done?'달성':run?'진행중':'미달'}</span></div>`;}
+      if(w.run&&!done&&!EV.incRun)b=b.replace('진행중','진행중·미반영');
+      h+=b;
+    }
+    h+='</div>';
+    // 이 달의 날짜 중 다른 달 주로 귀속되는 날 안내
+    const last=`${ym}-${pad(new Date(y,m,0).getDate())}`,grp={};
+    for(let d=`${ym}-01`;d<=last;d=ymdAdd(d,1)){const mw=mondayOfY(d);if(!shown.has(mw))(grp[mw]=grp[mw]||[]).push(d);}
+    const notes=Object.keys(grp).sort().map(mw=>{const a=grp[mw];return`${md(a[0])}${a.length>1?'~'+md(a[a.length-1]):''}은 <b>${weekLabel(mw)}</b>로 집계`;});
+    if(notes.length)h+=`<div class="cal-note">ℹ ${notes.join(' · ')} (주가 두 달에 걸치면 목요일이 속한 달로 귀속)</div>`;
+    h+='</div>';
+  }
+  return h||'<div style="color:var(--tx3);font-size:13px;padding:8px 0">표시할 주가 없습니다</div>';
+}
+function renderMissList(empno,person,D,EV,iv){
+  const today=fmtD(new Date());
+  const sfx=iv?`;G.drill={empno:'${empno}',_iv:true}`:'';
+  const items=[];
+  for(const w of EV.weeks){
+    if(!w.elig||w.fut)continue;
+    for(let i=0;i<7;i++){const dt=ymdAdd(w.ws,i);if(dt>today||D.ld.has(dt)||D.ed.has(dt))continue;items.push({dt,wc:w.c+w.x});}
+  }
+  if(!items.length)return'<div style="color:var(--ok);font-size:13px;padding:8px 0">미접속 날짜 없음 🎉</div>';
+  return items.map(({dt,wc})=>{
+    const dn=['일','월','화','수','목','금','토'][new Date(dt+'T00:00:00').getDay()];
+    const call=`openExcuseM('${empno}','${dt}','${esc(person.name)}','${esc(person.site)}','${esc(person.dept)}',${wc})${sfx}`;
+    const rejObj=D.rd.get(dt);
+    if(D.pd.has(dt))return`<div class="miss-item"><span class="miss-date">${dt} (${dn})</span><span class="excuse-pend-badge">⏳ 승인 대기</span></div>`;
+    if(rejObj)return`<div class="miss-item" style="flex-direction:column;align-items:stretch;gap:6px">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <span class="miss-date">${dt} (${dn})</span>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+            <span style="font-size:11px;background:var(--rdl);color:var(--rd);padding:2px 8px;border-radius:8px;font-weight:600">✕ 반려됨</span>
+            <button class="btn bsm" style="color:var(--pu);border-color:var(--pu);font-size:11px" onclick="${call}">재소명</button>
+          </div>
+        </div>
+        <div class="miss-rej-box">반려 사유: ${esc(rejObj.rejectReason||'(미입력)')}  <span style="font-size:10px;opacity:.7">${rejObj.rejectedAt||''}</span></div>
+      </div>`;
+    const btn=wc>=KPI_WEEK?'<span style="font-size:11px;color:var(--tx3);background:var(--sf2);padding:2px 8px;border-radius:8px">주간 달성</span>'
+      :`<button class="btn bsm" style="color:var(--pu);border-color:var(--pu)" onclick="${call}">소명 입력</button>`;
+    return`<div class="miss-item"><span class="miss-date">${dt} (${dn})</span>${btn}</div>`;
+  }).join('');
+}
+function evalHeader(EV){
+  const rate=EV.wN?Math.round(EV.wOk/EV.wN*100):0;
+  const allOk=EV.nP>0&&EV.okP===EV.nP;
+  return{rate,color:allOk?'var(--ok)':rate>=50?'var(--mid)':'var(--low)',
+    sub:`${EV.okP}/${EV.nP}기간 달성 · 주 ${EV.wOk}/${EV.wN} 달성 (접속 ${EV.tC}일+면제 ${EV.tE}일 · 기준 주 ${KPI_WEEK}회)`};
+}
+const CAL_TIP='<div style="font-size:11px;color:var(--tx3);margin-bottom:8px">💡 한 줄 = 한 주(월~일), 오른쪽 칸이 주간 판정입니다. 미접속(분홍) 날짜를 <b>클릭 또는 드래그</b>로 선택한 뒤 [일괄 소명]을 누르세요</div>';
+
 function saveConn(){const u=document.getElementById('murl').value.trim();if(!u){toast('URL 입력');return;}G.url=u;closeM('conn-ov');pullAll();}
+
+// 조회 시작일: 최근 12개월 기준, 선택한 기간유형의 시작 경계(주·월·분기·반기·연)에 맞춤
+function calcFromDate(){
+  const pt=G.periodType;
+  const base=new Date();base.setDate(1);base.setMonth(base.getMonth()-12);
+  let fd=base;
+  if(pt==='week')fd=wkStart(base);
+  else if(pt==='quarter')fd=new Date(base.getFullYear(),Math.floor(base.getMonth()/3)*3,1);
+  else if(pt==='half')fd=new Date(base.getFullYear(),base.getMonth()<6?0:6,1);
+  else if(pt==='year')fd=new Date(base.getFullYear(),0,1);
+  let f=fmtD(fd);
+  if(pt==='custom'){const cfv=document.getElementById('cf').value;if(cfv&&cfv<f)f=cfv;}
+  if(KPI_START_DATE&&KPI_START_DATE>f)f=KPI_START_DATE;   // KPI 시작일 이전은 어차피 집계 제외
+  return mondayOfY(f);   // 첫 주가 앞 달에서 시작해도 빠짐없이 불러오도록 월요일로 맞춤
+}
+// 접속로그 조회: 압축 형식(getLogsC, 서버 v6.4) 우선 → 구버전 서버면 기존 getLogs 로 자동 전환
+async function fetchLogs(fromDate){
+  const r=await api({action:'getLogsC',from:fromDate});
+  if(r&&r.ok&&r.logs){
+    const m=new Map();
+    for(const e in r.logs){
+      const ds=r.logs[e];if(!ds)continue;
+      for(const x of ds.split(','))m.set(`${e}|20${x.slice(0,2)}-${x.slice(2,4)}-${x.slice(4,6)}`,true);
+    }
+    return m;
+  }
+  const lr=await api({action:'getLogs',from:fromDate});
+  if(!Array.isArray(lr))return null;
+  const m=new Map();lr.forEach(x=>m.set(`${x.empno}|${x.date}`,true));
+  return m;
+}
 
 async function pullAll(){
   if(!G.url){openM('conn-ov');return;}
@@ -1040,71 +1224,61 @@ async function pullAll(){
 
   // 설정 먼저 로드
   await loadSettingsFromSheets();
-  setSt('warn','대상자 · 사유 데이터 로드 중...');
 
   // ── 로드 방식 결정: 정리된 기간이 있으면 '요약 + 최근 로그'만 불러옴(빠른 모드) ──
   const CACHE_TTL=30*60*1000;
   const now2=new Date();
   const CU=effCU();
-  const wantFast=!!CU&&G.periodType==='week'&&!G.forceFull;
+  const wantFast=!!CU&&G.periodType!=='custom'&&!G.forceFull;
+  const normalFrom=calcFromDate();
+  let fromDate=wantFast?mondayOfY((KPI_START_DATE&&KPI_START_DATE>CU)?KPI_START_DATE:CU):normalFrom;
 
-  // 대상자·면제·요약은 항상 최신으로 (settings 로드 후 병렬)
-  const[rd,ed,wk]=await Promise.all([
+  // 메모리 캐시: 같은 범위이거나 더 넓은 범위를 이미 불러왔으면 재사용 (기간유형 전환 시 재전송 없음)
+  const cacheOk=f=>G.logCache&&G.logCache.from<=f&&(now2-G.logCache.ts)<CACHE_TTL;
+  let useCache=cacheOk(fromDate);
+
+  // 대상자·사유·요약·접속로그를 한 번에 병렬 요청 (왕복 1회 절감)
+  setSt('warn','대상자 · 사유 · 접속로그 로드 중...');
+  const[rd,ed,wk,logs]=await Promise.all([
     api({action:'getRef'}),
     api({action:'getExcuses'}),
-    wantFast?api({action:'getWeeks',from:KPI_START_DATE||'',to:CU}):Promise.resolve(null)
+    wantFast?api({action:'getWeeks',from:normalFrom,to:CU}):Promise.resolve(null),
+    useCache?Promise.resolve(null):fetchLogs(fromDate)
   ]);
   G.fastMode=false;G.weekSum=new Map();
   if(wantFast&&wk&&!wk.error&&wk.weeks){
     G.fastMode=true;
     for(const ws of Object.keys(wk.weeks))G.weekSum.set(ws,new Map(wk.weeks[ws].map(r=>[r[0],r])));
   }
-  let monthsBack=13;
-  if(G.periodType==='month')monthsBack=3;
-  else if(G.periodType==='quarter')monthsBack=4;
-  else if(G.periodType==='half')monthsBack=7;
-  else if(G.periodType==='year'||G.periodType==='custom')monthsBack=13;
-  let fromDate=fmtD(new Date(new Date().setMonth(new Date().getMonth()-monthsBack)));
-  if(G.fastMode)fromDate=(KPI_START_DATE&&KPI_START_DATE>CU)?KPI_START_DATE:CU;
-
-  // 메모리 캐시 확인 (localStorage 미사용)
-  const cacheValid=G.logCache&&G.logCache.from===fromDate&&(now2-G.logCache.ts)<CACHE_TTL;
-
-  // 캐시 적용은 settings·대상자 로드 완료 후 수행 → KPI_START_DATE 보장
-  let useCache=false;
-  if(cacheValid){
-    G.rawLog=new Map(G.logCache.data);
-    toast(`✓ 캐시 로드 ${G.rawLog.size}건 (${Math.round((now2-G.logCache.ts)/60000)}분 전)`);
-    useCache=true;
+  let logMap=logs;
+  if(wantFast&&!G.fastMode){
+    // 요약 조회 실패 → 일반 범위로 다시 불러옴
+    fromDate=normalFrom;useCache=cacheOk(fromDate);
+    logMap=useCache?null:await fetchLogs(fromDate);
   }
+
   if(Array.isArray(rd))setRefFromServer(rd);
   if(ed&&!ed.error){
     // Sheets의 모든 소명 데이터를 status별로 분류
     G.excuses=new Map();
     G.pendingExcuses=new Map();
     for(const e of ed){
-      if(e._status==='approved'){
-        G.excuses.set(e.key,e);
-      } else {
-        // pending, rejected → pendingExcuses로 관리
-        G.pendingExcuses.set(e.key,e);
-      }
+      if(e._status==='approved')G.excuses.set(e.key,e);
+      else G.pendingExcuses.set(e.key,e);   // pending, rejected
     }
   }
 
-  // 캐시 없으면 Sheets에서 로드
-  if(!useCache){
-    setSt('warn','접속로그 로드 중...');
-    const logRes=await api({action:'getLogs',from:fromDate});
-    if(logRes&&Array.isArray(logRes)&&logRes.length){
-      G.rawLog=new Map();
-      logRes.forEach(r=>{G.rawLog.set(`${r.empno}|${r.date}`,true);});
-      // 메모리 캐시 저장
-      G.logCache={ts:now2,from:fromDate,data:new Map(G.rawLog)};
-      toast(G.fastMode?`⚡ 요약 ${G.weekSum.size}주 + 최근 로그 ${G.rawLog.size}건 로드`:`✓ 접속로그 ${G.rawLog.size}건 로드`);
-    } else {
-      toast(`⚠ 접속로그 없음`);
-    }
+  G.loadFrom=fromDate;G.sumFrom=G.fastMode?normalFrom:'';
+  if(useCache){
+    G.rawLog=new Map();
+    for(const k of G.logCache.data.keys())if(k.slice(8)>=fromDate)G.rawLog.set(k,true);
+    toast(`✓ 캐시 로드 ${G.rawLog.size}건 (${Math.round((now2-G.logCache.ts)/60000)}분 전)`);
+  }else if(logMap&&logMap.size){
+    G.rawLog=logMap;
+    G.logCache={ts:now2,from:fromDate,data:new Map(logMap)};
+    toast(G.fastMode?`⚡ 요약 ${G.weekSum.size}주 + 최근 로그 ${G.rawLog.size}건 로드`:`✓ 접속로그 ${G.rawLog.size}건 로드`);
+  }else{
+    toast('⚠ 접속로그 없음');
   }
 
   G.sync=new Date().toLocaleString('ko-KR');
@@ -1247,7 +1421,7 @@ async function submitExcuse(){
   G.lastRegBy=regBy;
   closeM('excuse-ov');
   if(multi)msReset();
-  const refreshV=()=>{if(G.drill&&G.drill._iv){runIndiv();}else if(G.drill){openDrill(G.drill.empno);}};
+  const refreshV=()=>{if(G.drill&&G.drill._iv){runIndiv();}else if(G.drill){openDrill(...(G._drillArgs&&G._drillArgs[0]===G.drill.empno?G._drillArgs:[G.drill.empno]));}};
   refreshV();
   toast(`⏳ 소명 ${dates.length}건 저장 중... (화면에는 먼저 반영됨)`);
   // ② 서버 저장 (한 번의 요청으로 일괄 처리)
@@ -1289,7 +1463,7 @@ async function delExcuse(key){
   G.excuses.delete(key);
   G.pendingExcuses.delete(key);
   toast('✓ 삭제 완료');
-  recomp();if(G.drill)openDrill(G.drill.empno);rExcuse();
+  recomp();redrawDrill();rExcuse();
 }
 
 function savePendingLocal(){
@@ -1348,6 +1522,7 @@ function parseXL(wb){
     });
   }
   if(!G.rawLog.size){toast('⚠ 접속 데이터를 읽지 못했습니다. 파일 형식을 확인하세요.');return;}
+  G.loadFrom=rawRows.map(r=>r.date).sort()[0];G.sumFrom='';
 
   // ── Sheets 자동 저장 (로그 + KPI 집계) ─────────────────────
   // KPI는 recomp() 완료 후 실행해야 하므로 플래그로 전달
@@ -1435,7 +1610,13 @@ function recomp(){
   if(!G.rawLog.size||!G.ref.length)return;
   const dates=calcDates();
   const minD=new Date(dates[0]),maxD=new Date(dates[dates.length-1]);
-  G.allPeriods=buildPeriods(minD,maxD);
+  // 기간별 귀속 주 → 데이터가 완전하지 않은(앞쪽이 잘린) 기간은 목록에서 제외
+  const pw=new Map(),firstData=dates[0],incRun=G.periodType==='week';
+  G.allPeriods=buildPeriods(minD,maxD).filter(p=>{
+    const ws=weeksOf(p.from,p.to).filter(w=>weekInScope(w,incRun));
+    if(!ws.length||!ws.every(w=>weekCovered(w)&&w>=firstData))return false;
+    pw.set(p.key,ws);return true;
+  });
   buildPSelUI();
   // 인원별 날짜 Set 사전 구성 (KPI 시작일 이후만)
   const pLog=new Map(),pExc=new Map();
@@ -1443,7 +1624,7 @@ function recomp(){
   for(const p of RF){pLog.set(p.empno,new Set());pExc.set(p.empno,new Set());}
   for(const k of G.rawLog.keys()){
     const[e,d]=k.split('|');
-    if(KPI_START_DATE&&d<KPI_START_DATE)continue; // 시작일 이전 제외
+    if(KPI_START_DATE&&d<KPI_START_DATE)continue;
     if(pLog.has(e))pLog.get(e).add(d);
   }
   for(const[k] of G.excuses){
@@ -1451,51 +1632,54 @@ function recomp(){
     if(KPI_START_DATE&&d<KPI_START_DATE)continue;
     if(pExc.has(e))pExc.get(e).add(d);
   }
-  // 전사 면제일(명절·공휴일): 모든 대상자에게 면제 1회로 반영 (KPI 시작일 이전 제외)
+  // 전사 면제일(명절·공휴일): 모든 대상자에게 면제 1회로 반영
   for(const h of HOLIDAYS){
     if(!h||!h.date)continue;
     if(KPI_START_DATE&&h.date<KPI_START_DATE)continue;
     for(const set of pExc.values())set.add(h.date);
   }
-  G.result=[];
-  for(const p of G.allPeriods){
-    const kpiTarget=getKPI(G.periodType, p.from, p.to);  // 기간별 목표
-    if(G.fastMode&&p.to<effCU()){
-      // 정리된 주: 서버 요약(접속·면제 일수)을 그대로 사용
-      if(KPI_START_DATE&&p.to<KPI_START_DATE)continue;
-      const sm=G.weekSum.get(p.from);
+  // 주 단위 결과 (정리된 주는 서버 요약, 그 외는 원본 로그로 계산) — 주마다 1회만 계산
+  const cu=effCU();
+  const byE=new Map();
+  for(const q of RF){if(!byE.has(q.empno))byE.set(q.empno,[]);byE.get(q.empno).push(q);}
+  const wkCache=new Map();
+  const weekRes=ws=>{
+    if(wkCache.has(ws))return wkCache.get(ws);
+    const m=new Map();
+    if(G.fastMode&&ws<cu){
+      const sm=G.weekSum.get(ws);
       if(sm)for(const[empno,r] of sm){
         const per=findPerson(empno)||{site:'',dept:'',empno,name:empno};
-        G.result.push({site:per.site,dept:per.dept,empno,name:per.name,periodKey:p.key,period:p.label,
-          cnt:r[1],excCnt:r[2],total:r[1]+r[2],kpi:kpiTarget,ok:r[1]+r[2]>=kpiTarget});
+        m.set(empno,{per,cnt:Number(r[1])||0,exc:Number(r[2])||0});
       }
-      continue;
+    }else{
+      const days=[0,1,2,3,4,5,6].map(i=>ymdAdd(ws,i)),we=days[6];
+      for(const[empno,qrows] of byE){
+        let per=null;   // 적용기간: '완전한 주'만 인정 (서버 주간확정과 동일)
+        for(const q of qrows){const es=effStart(q.startDate),ee=effEnd(q.endDate);if((!es||ws>=es)&&(!ee||we<=ee))per=q;}
+        if(!per)continue;
+        const lg=pLog.get(empno),ex=pExc.get(empno);
+        let c=0,x=0;
+        for(const d of days){if(lg.has(d))c++;else if(ex.has(d))x++;}
+        m.set(empno,{per,cnt:c,exc:x});
+      }
     }
-    const byE=new Map();
-    for(const q of RF){if(!byE.has(q.empno))byE.set(q.empno,[]);byE.get(q.empno).push(q);}
-    for(const[empno,qrows] of byE){
-      // 적용기간: 주간은 '완전한 주'만, 그 외 기간은 적용기간과 겹치는 날짜만 집계
-      const rng=[];
-      for(const q of qrows){
-        const es=effStart(q.startDate),ee=effEnd(q.endDate);
-        if(G.periodType==='week'){
-          if((!es||p.from>=es)&&(!ee||p.to<=ee))rng.push([p.from,p.to,q]);
-        }else{
-          const a=(es&&es>p.from)?es:p.from,b=(ee&&ee<p.to)?ee:p.to;
-          if(a<=b)rng.push([a,b,q]);
-        }
+    wkCache.set(ws,m);return m;
+  };
+  G.result=[];
+  for(const p of G.allPeriods){
+    const agg=new Map();
+    for(const ws of pw.get(p.key)){
+      for(const[empno,w] of weekRes(ws)){
+        let a=agg.get(empno);
+        if(!a){a={per:w.per,cnt:0,exc:0,wkN:0,wkOk:0};agg.set(empno,a);}
+        a.per=w.per;a.cnt+=w.cnt;a.exc+=w.exc;a.wkN++;if(w.cnt+w.exc>=KPI_WEEK)a.wkOk++;
       }
-      if(!rng.length)continue;
-      const per=rng[rng.length-1][2];
-      const inR=d=>rng.some(r=>d>=r[0]&&d<=r[1]);
-      const lg=pLog.get(empno)||new Set();
-      const ex=pExc.get(empno)||new Set();
-      let cnt=0,excCnt=0;
-      for(const d of lg)if(inR(d))cnt++;
-      for(const d of ex)if(inR(d)&&!lg.has(d))excCnt++;
-      G.result.push({site:per.site,dept:per.dept,empno:per.empno,name:per.name,
-        periodKey:p.key,period:p.label,cnt,excCnt,total:cnt+excCnt,
-        kpi:kpiTarget, ok:cnt+excCnt>=kpiTarget});
+    }
+    for(const[empno,a] of agg){
+      G.result.push({site:a.per.site,dept:a.per.dept,empno,name:a.per.name,periodKey:p.key,period:p.label,
+        cnt:a.cnt,excCnt:a.exc,total:a.cnt+a.exc,kpi:a.wkN*KPI_WEEK,wkN:a.wkN,wkOk:a.wkOk,
+        ok:a.wkOk===a.wkN});   // 엄격형: 귀속된 주를 모두 달성해야 달성
     }
   }
   const sites=sitesSorted();
@@ -1516,6 +1700,12 @@ function recomp(){
   }
 }
 
+// 기간지정 조회: 시작일이 이미 불러온 범위보다 앞이면 서버에서 다시 불러옴
+function custQuery(){
+  const cfv=document.getElementById('cf').value;
+  if(G.url&&cfv&&(!G.logCache||cfv<G.logCache.from)){G.logCache=null;pullAll();}
+  else recomp();
+}
 function buildPeriods(minD,maxD){
   const pt=G.periodType,ps=[];
   const MONTHS=['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
@@ -1583,6 +1773,7 @@ function getAPs(){const sel=document.getElementById('psel').value;if(!sel||G.per
 function setPT(btn){
   document.querySelectorAll('.ptab').forEach(b=>b.classList.remove('on'));btn.classList.add('on');
   G.periodType=btn.dataset.pt;
+  G.forceFull=false;
   document.getElementById('cust-row').classList.toggle('show',G.periodType==='custom');
   if(G.url)pullAll();
   else if(G.rawLog.size&&G.ref.length)recomp();
@@ -1662,11 +1853,11 @@ function rDash(){
   const tot=base.length,ok=base.filter(r=>r.ok).length,mis=tot-ok;
   const rt=tot?Math.round(ok/tot*100):0,avg=tot?(base.reduce((a,r)=>a+r.total,0)/tot).toFixed(1):0;
   const exTot=base.reduce((a,r)=>a+r.excCnt,0),ppl=new Set(base.map(r=>r.empno)).size;
-  const kpiTarget=aps.length?getKPI(G.periodType,aps[0].from,aps[0].to):KPI_WEEK;
+  const wkN=base.reduce((a,r)=>a+(r.wkN||0),0),wkRate=wkN?Math.round(base.reduce((a,r)=>a+(r.wkOk||0),0)/wkN*100):0;
   const curSite=document.getElementById('f-site').value;
   const curPeriod=aps.length===1?aps[0].key:'';
   document.getElementById('krow').innerHTML=`
-    <div class="kc hi"><div class="kl">KPI 달성률</div><div class="kv">${rt}%</div><div class="ks">목표 ${kpiTarget}회 이상</div></div>
+    <div class="kc hi"><div class="kl">KPI 달성률</div><div class="kv">${rt}%</div><div class="ks">${G.periodType==='week'?`목표 주 ${KPI_WEEK}회 이상`:`전 주 달성 기준 · <b>주 달성률 ${wkRate}%</b>`}</div></div>
     <div class="kc" style="cursor:pointer" onclick="goFull({status:'ok',site:'${curSite}',period:'${curPeriod}'})" title="전체현황에서 달성 인원 보기">
       <div class="kl">달성 인원 <span style="font-size:10px;color:var(--bl)">↗</span></div>
       <div class="kv">${ok.toLocaleString()} <span style="font-size:13px;font-weight:400;color:var(--tx2)">(${tot?Math.round(ok/tot*100):0}%)</span></div>
@@ -2071,7 +2262,8 @@ function rCards(sf,aps){
     </div>`;
 
     // 기간별 KPI 목표
-    const kpiTarget=sr[0]?.kpi||KPI_WEEK;
+    const isWkP=G.periodType==='week';
+    const prog=r=>isWkP?`${r.total}/${KPI_WEEK}회`:`${r.wkOk}/${r.wkN}주`;
 
     // ── 미달성자 부서별 트리 ──────────────────────────
     const missRows=sr.filter(r=>!r.ok);
@@ -2083,7 +2275,6 @@ function rCards(sf,aps){
       const uid=`tr${si}_${di}`;
       const mbs=dg[dept].sort((a,b)=>a.total-b.total);
       const mbHtml=mbs.map(r=>{
-        const pct=Math.round(r.total/kpiTarget*100);
         const lv=r.total===0?'미접속':'미달성';
         const tc=r.total===0?'var(--bad-tx)':'var(--wait-tx)';
         const bg=r.total===0?'var(--bad-bg)':'var(--wait-bg)';
@@ -2091,7 +2282,7 @@ function rCards(sf,aps){
           <span class="tree-member-nm">${r.name}</span>
           <div style="display:flex;align-items:center;gap:6px">
             <span style="font-size:10px;color:${tc};background:${bg};padding:1px 6px;border-radius:10px;font-weight:600">${lv}</span>
-            <span class="tree-member-cnt" style="background:${bg};color:${tc}">${r.total}/${kpiTarget}회</span>
+            <span class="tree-member-cnt" style="background:${bg};color:${tc}">${prog(r)}</span>
           </div>
         </div>`;
       }).join('');
@@ -2117,7 +2308,7 @@ function rCards(sf,aps){
       const mbs=okDg[dept].sort((a,b)=>b.total-a.total);
       const mbHtml=mbs.map(r=>`<div class="tree-member" onclick="openDrill('${r.empno}')">
         <span class="tree-member-nm">${r.name}</span>
-        <span class="tree-member-cnt" style="background:var(--ok-bg);color:var(--ok-tx)">${r.total}/${kpiTarget}회</span>
+        <span class="tree-member-cnt" style="background:var(--ok-bg);color:var(--ok-tx)">${prog(r)}</span>
       </div>`).join('');
       return `<div class="tree-dept">
         <div class="tree-dept-hd" onclick="toggleT('${uid}')">
@@ -2133,7 +2324,7 @@ function rCards(sf,aps){
       <div class="sc-hd">
         <div>
           <div class="sc-nm">${s}</div>
-          <div class="sc-sub">${t}명 · 달성 ${o} / 미달성 ${m} · 목표 ${kpiTarget}회</div>
+          <div class="sc-sub">${t}명 · 달성 ${o} / 미달성 ${m} · ${isWkP?`목표 주 ${KPI_WEEK}회`:`주 ${KPI_WEEK}회 × 전 주 달성`}</div>
         </div>
         <div class="sc-rt" style="color:${col}">${rt}%</div>
       </div>
@@ -2159,103 +2350,57 @@ function rCards(sf,aps){
 // rCards는 위에 정의됨
 function toggleT(id){const el=document.getElementById(id),t=document.getElementById('t_'+id);const o=el.classList.toggle('open');t.textContent=o?'▼':'▶';}
 
-function openDrill(empno, periodKeyOverride){if(typeof msReset==='function')msReset();
-  if(G.fastMode){
-    const _aps=periodKeyOverride?G.allPeriods.filter(p=>p.key===periodKeyOverride):getAPs();
-    if(_aps.some(p=>p.to<effCU())){ensureFull().then(()=>openDrill(empno,periodKeyOverride));return;}
+// 접속 현황 창이 열려 있을 때만 같은 조건으로 다시 그림
+function redrawDrill(){
+  const ov=document.getElementById('person-ov');
+  if(!G.drill||G.drill._iv||!ov||ov.classList.contains('hide'))return;
+  openDrill(...(G._drillArgs&&G._drillArgs[0]===G.drill.empno?G._drillArgs:[G.drill.empno]));
+}
+function openDrill(empno, periodKeyOverride, focusDate){if(typeof msReset==='function')msReset();
+  // 판정 기간: ① 지정 기간 ② 포커스 날짜가 속한 기간 ③ 대시보드 선택 기간
+  let aps;
+  if(periodKeyOverride)aps=G.allPeriods.filter(p=>p.key===periodKeyOverride);
+  else if(focusDate){const fp=G.allPeriods.find(p=>p.from<=focusDate&&focusDate<=p.to);aps=fp?[fp]:getAPs();}
+  else aps=getAPs();
+  const CU=G.fastMode?effCU():'';
+  // 판정 기간이나 포커스 날짜가 정리된(요약) 기간이면 일별 상세를 위해 전체 이력을 불러옴
+  if(G.fastMode&&(aps.some(p=>weeksOf(p.from,p.to).some(ws=>ws<CU))||(focusDate&&focusDate<CU))){
+    ensureFull().then(()=>openDrill(empno,periodKeyOverride,focusDate));return;
   }
   const person=findPerson(empno);if(!person)return;
-  G.drill=person;
-  const ld=new Set([...G.rawLog.keys()].filter(k=>k.startsWith(empno+'|')).map(k=>k.split('|')[1]));
-  const ed=new Set([...G.excuses.keys()].filter(k=>k.startsWith(empno+'|')).map(k=>k.split('|')[1]));
-  const HM=holidayMap();for(const d of HM.keys())ed.add(d);
-  const pd=new Set([...G.pendingExcuses.keys()].filter(k=>k.startsWith(empno+'|')&&G.pendingExcuses.get(k)._status==='pending').map(k=>k.split('|')[1]));
-  const rd=new Map([...G.pendingExcuses.entries()].filter(([k,v])=>k.startsWith(empno+'|')&&v._status==='rejected').map(([k,v])=>[k.split('|')[1],v]));
-  // 전체현황에서 특정 기간 행을 클릭한 경우 해당 기간만, 아니면 대시보드 선택 기간
-  const aps=periodKeyOverride
-    ? G.allPeriods.filter(p=>p.key===periodKeyOverride)
-    : getAPs();
-  const allD=new Set();
-  for(const p of aps){let d=new Date(p.from);while(fmtD(d)<=p.to){allD.add(fmtD(d));d.setDate(d.getDate()+1);}}
-  let tC=0,tE=0,okP=0;
-  for(const p of aps){
-    const kpiT=getKPI(G.periodType,p.from,p.to);
-    let c=0,e=0;
-    for(const d of allD){if(d<p.from||d>p.to)continue;if(ld.has(d))c++;else if(ed.has(d))e++;}
-    tC+=c;tE+=e;if(c+e>=kpiT)okP++;
-  }
-  const kpiTarget=aps.length?getKPI(G.periodType,aps[0].from,aps[0].to):KPI_WEEK;
-  const rate=aps.length?Math.round(okP/aps.length*100):0;
+  G.drill=person;G._drillArgs=[empno,periodKeyOverride,focusDate];
+  const D=personData(empno);
+  const EV=evalPerson(empno,D,aps,G.periodType==='week');      // 상단 판정·미접속 목록: 조회 기간
+  // 달력: 불러온 전체 범위(요약모드면 정리 이후)를 스크롤로 표시
+  const today=fmtD(new Date());
+  const dts=[...D.ld].sort();
+  let calFrom=G.fastMode?CU:(G.loadFrom||dts[0]||(aps[0]&&aps[0].from)||today);
+  if(aps.length&&aps[0].from<calFrom)calFrom=aps[0].from;
+  const calTo=ymdAdd(mondayOfY(today),6);
+  const EVc=evalPerson(empno,D,[{from:calFrom,to:calTo}],true);
+  const H=evalHeader(EV);
   document.getElementById('p-av').textContent=person.name[0];
   document.getElementById('p-nm').textContent=person.name;
   document.getElementById('p-sub').textContent=`${person.site} · ${person.dept} · ${person.empno}`;
-  document.getElementById('p-rt').textContent=`${rate}%`;
-  document.getElementById('p-rt').style.color=rate>=100?'var(--ok)':rate>=50?'var(--mid)':'var(--low)';
-  document.getElementById('p-rt-sub').textContent=`${okP}/${aps.length}기간 달성 (접속 ${tC}일+면제 ${tE}일 / 목표 ${kpiTarget}회)`;
-  const months=new Set();
-  for(const d of allD){const[y,m]=d.split('-');months.add(`${y}-${m}`);}
-  const today=fmtD(new Date());
-  let calH='';
-  for(const ym of[...months].sort()){
-    const[y,m]=ym.split('-').map(Number);
-    const fd=new Date(y,m-1,1).getDay(),ld2=new Date(y,m,0).getDate();
-    calH+=`<div style="margin-bottom:14px"><div style="font-size:13px;font-weight:600;margin-bottom:6px">${ym}</div>
-      <div class="cal-grid">${['일','월','화','수','목','금','토'].map(d=>`<div class="cal-hd">${d}</div>`).join('')}
-      ${Array(fd).fill('<div class="cal-day empty"></div>').join('')}`;
-    for(let dd=1;dd<=ld2;dd++){
-      const dt=`${y}-${pad(m)}-${pad(dd)}`;
-      const dow=new Date(y,m-1,dd).getDay(),isWk=[0,6].includes(dow),isFut=dt>today;
-      const isLog=ld.has(dt),isExc=ed.has(dt)&&!isLog,isPend=pd.has(dt)&&!isLog&&!isExc,isRej=rd.has(dt)&&!isLog&&!isExc&&!isPend;
-      // 해당 날짜가 속한 주의 접속 횟수 계산
-      const wkS=wkStart(new Date(dt)),wkE=new Date(wkS);wkE.setDate(wkE.getDate()+6);
-      const wkSStr=fmtD(wkS),wkEStr=fmtD(wkE);
-      const weekLogCnt=[...ld].filter(d=>d>=wkSStr&&d<=wkEStr).length
-                      +[...ed].filter(d=>d>=wkSStr&&d<=wkEStr).length;
-      let cls='cal-day',extra='';
-      if(isFut)cls+=' future';
-      else if(isExc){cls+=` exc${isWk?' wknd':''}`;extra=HM.has(dt)&&!G.excuses.has(`${empno}|${dt}`)?`title="전사 면제일: ${esc(HM.get(dt))}"`:`onclick="delExcuse('${empno}|${dt}')" title="면제 취소"`;}
-      else if(isPend){cls+=` pend${isWk?' wknd':''}`;extra=`onclick="openExcuseM('${empno}','${dt}','${esc(person.name)}','${esc(person.site)}','${esc(person.dept)}',${weekLogCnt})" title="소명 대기 중"`;}
-      else if(isRej){cls+=weekLogCnt>=KPI_WEEK?` rej${isWk?' wknd':''}`:` rej msel${isWk?' wknd':''}`;extra=weekLogCnt>=KPI_WEEK?`title="주간 목표 달성 — 소명 불필요"`:`data-ms="${dt}" title="반려됨 — 클릭/드래그로 선택 후 재소명"`;}
-      else if(isLog){cls+=` ok${isWk?' wknd':''}`;}
-      else if(!isFut&&allD.has(dt)){cls+=weekLogCnt>=KPI_WEEK?` miss${isWk?' wknd':''}`:` miss msel${isWk?' wknd':''}`;extra=weekLogCnt>=KPI_WEEK?`title="주간 목표 달성 — 소명 불필요"`:`data-ms="${dt}" title="클릭/드래그로 여러 날짜 선택 → 일괄 소명"`;}
-      calH+=`<div class="${cls}" ${extra}><span class="dn">${dd}</span>${isExc?`<span class="cal-count">${HM.has(dt)&&!G.excuses.has(`${empno}|${dt}`)?esc(HM.get(dt)).slice(0,4):'면제'}</span>`:isPend?'<span class="cal-count">대기</span>':isRej?'<span class="cal-count">반려</span>':isLog?'<span class="cal-count">✓</span>':''}</div>`;
-    }
-    calH+='</div></div>';
-  }
-  document.getElementById('p-cal').innerHTML='<div style="font-size:11px;color:var(--tx3);margin-bottom:8px">💡 미접속(분홍) 날짜를 <b>클릭 또는 드래그</b>로 여러 개 선택한 뒤 [일괄 소명]을 누르세요</div>'+calH;
-  // 미접속 날짜 목록 — 주간 달성 여부 기반 버튼 활성/비활성
-  const mD=[...allD].filter(d=>!ld.has(d)&&!ed.has(d)).sort();
-  document.getElementById('p-miss').innerHTML=mD.length?mD.map(dt=>{
-    const dn=['일','월','화','수','목','금','토'][new Date(dt).getDay()];
-    const wkS=wkStart(new Date(dt)),wkE=new Date(wkS);wkE.setDate(wkE.getDate()+6);
-    const wkSStr=fmtD(wkS),wkEStr=fmtD(wkE);
-    const weekLogCnt=[...ld].filter(d=>d>=wkSStr&&d<=wkEStr).length
-                    +[...ed].filter(d=>d>=wkSStr&&d<=wkEStr).length;
-    const isPend=pd.has(dt);
-    const rejObj=rd.get(dt);
-    const achieved=weekLogCnt>=KPI_WEEK;
-    let btnHtml='';
-    if(isPend){
-      btnHtml=`<span class="excuse-pend-badge">⏳ 승인 대기</span>`;
-    }else if(rejObj){
-      btnHtml=`<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
-        <span style="font-size:11px;background:var(--rdl);color:var(--rd);padding:2px 8px;border-radius:8px;font-weight:600">✕ 반려됨</span>
-        <button class="btn bsm" style="color:var(--pu);border-color:var(--pu);font-size:11px" onclick="openExcuseM('${empno}','${dt}','${esc(person.name)}','${esc(person.site)}','${esc(person.dept)}',${weekLogCnt})">재소명</button>
-      </div>`;
-      return `<div class="miss-item" style="flex-direction:column;align-items:stretch;gap:6px">
-        <div style="display:flex;align-items:center;justify-content:space-between">
-          <span class="miss-date">${dt} (${dn})</span>${btnHtml}
-        </div>
-        <div class="miss-rej-box">반려 사유: ${esc(rejObj.rejectReason||'(미입력)')}  <span style="font-size:10px;opacity:.7">${rejObj.rejectedAt||''}</span></div>
-      </div>`;
-    }else if(achieved){
-      btnHtml=`<span style="font-size:11px;color:var(--tx3);background:var(--sf2);padding:2px 8px;border-radius:8px">주간 달성</span>`;
-    }else{
-      btnHtml=`<button class="btn bsm" style="color:var(--pu);border-color:var(--pu)" onclick="openExcuseM('${empno}','${dt}','${esc(person.name)}','${esc(person.site)}','${esc(person.dept)}',${weekLogCnt})">소명 입력</button>`;
-    }
-    return `<div class="miss-item"><span class="miss-date">${dt} (${dn})</span>${btnHtml}</div>`;
-  }).join(''):'<div style="color:var(--ok);font-size:13px;padding:8px 0">미접속 날짜 없음 🎉</div>';
+  document.getElementById('p-rt').textContent=`${H.rate}%`;
+  document.getElementById('p-rt').style.color=H.color;
+  document.getElementById('p-rt').title='주 달성률 (달성 주 / 대상 주)';
+  const plbl=aps.length===1?aps[0].label:`${aps.length}기간`;
+  document.getElementById('p-rt-sub').textContent=`[${plbl}] `+H.sub;
+  const more=G.fastMode?`<button class="cal-more" onclick="ensureFull().then(()=>openDrill(...G._drillArgs))">⬆ ${md(CU)} 이전 달 보기 (정리된 기간 상세 불러오기)</button>`:'';
+  const tip='<div style="font-size:11px;color:var(--tx3);margin-bottom:8px">💡 <b>위아래로 스크롤</b>하면 다른 달도 볼 수 있습니다. 한 줄 = 한 주(월~일), 오른쪽 칸이 주간 판정입니다. 미접속(분홍) 날짜를 <b>클릭 또는 드래그</b>로 선택한 뒤 [일괄 소명]을 누르세요</div>';
+  document.getElementById('p-cal').innerHTML=tip+`<div class="cal-scroll" id="p-cal-scroll">${more}${renderWeekCal(empno,person,D,EVc,false,{idp:'pcal-',focus:focusDate||'',hl:aps.length<=3?aps:null})}</div>`;
+  document.getElementById('p-miss').innerHTML=`<div style="font-size:11px;color:var(--tx3);margin:-3px 0 7px">${esc(plbl)} 기준 · 다른 달은 달력에서 선택해 소명하세요</div>`+renderMissList(empno,person,D,EV,false);
   openM('person-ov');
+  // 포커스 날짜(또는 조회 기간)가 있는 달로 스크롤
+  const target=focusDate||(aps[0]&&aps[0].from)||today;
+  const tws=mondayOfY(target);
+  const ym=(ymdAdd(tws,3)<calFrom?target:ymdAdd(tws,3)).slice(0,7);
+  requestAnimationFrame(()=>{
+    const box=document.getElementById('p-cal-scroll'),el=document.getElementById('pcal-'+ym);
+    if(box&&el){box.style.scrollBehavior='auto';box.scrollTop+=el.getBoundingClientRect().top-box.getBoundingClientRect().top-2;box.style.scrollBehavior='';}
+    else if(box)box.scrollTop=box.scrollHeight;
+  });
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -2325,113 +2470,30 @@ function runIndiv(){if(typeof msReset==='function')msReset();
   if(!empno){toast('이름을 선택하세요');return;}
   const person=findPerson(empno);
   if(!person){toast('대상자 정보에서 찾을 수 없습니다');return;}
-
-  // 기간 설정
-  let from,to,periodType=G_iv.periodType,periodLabel='';
-  if(periodType==='custom'){
+  let from,to,periodLabel='';
+  if(G_iv.periodType==='custom'){
     from=document.getElementById('iv-cf').value;
     to=document.getElementById('iv-ct').value;
     if(!from||!to){toast('기간을 선택하세요');return;}
     periodLabel=`${from} ~ ${to}`;
-  } else {
+  }else{
     const sel=document.getElementById('iv-period');
     const opt=sel.options[sel.selectedIndex];
     if(!opt||!opt.dataset.from){toast('기간을 선택하세요');return;}
-    from=opt.dataset.from; to=opt.dataset.to; periodLabel=opt.textContent;
+    from=opt.dataset.from;to=opt.dataset.to;periodLabel=opt.textContent;
   }
-
-  const kpiTarget=getKPI(periodType,from,to);
-  const ld=new Set([...G.rawLog.keys()].filter(k=>k.startsWith(empno+'|')).map(k=>k.split('|')[1]));
-  const ed=new Set([...G.excuses.keys()].filter(k=>k.startsWith(empno+'|')).map(k=>k.split('|')[1]));
-  const HM=holidayMap();for(const d of HM.keys())ed.add(d);
-  const pd=new Set([...G.pendingExcuses.keys()].filter(k=>k.startsWith(empno+'|')&&G.pendingExcuses.get(k)._status==='pending').map(k=>k.split('|')[1]));
-  const rd=new Map([...G.pendingExcuses.entries()].filter(([k,v])=>k.startsWith(empno+'|')&&v._status==='rejected').map(([k,v])=>[k.split('|')[1],v]));
-
-  // 기간 내 날짜 Set
-  const allD=new Set();
-  let d=new Date(from);
-  while(fmtD(d)<=to){allD.add(fmtD(d));d.setDate(d.getDate()+1);}
-
-  let cnt=0,excCnt=0;
-  for(const dt of allD){if(ld.has(dt))cnt++;else if(ed.has(dt))excCnt++;}
-  const total=cnt+excCnt;
-  const ok=total>=kpiTarget;
-  const pct=kpiTarget?Math.round(total/kpiTarget*100):0;
-
-  // 헤더
+  const D=personData(empno);
+  const EV=evalPerson(empno,D,[{from,to}],G_iv.periodType==='week');
+  const H=evalHeader(EV);
+  const ok=EV.nP>0&&EV.okP===EV.nP;
   document.getElementById('iv-av').textContent=person.name[0];
   document.getElementById('iv-nm').textContent=person.name;
   document.getElementById('iv-sub').textContent=`${person.site} · ${person.dept} · ${person.empno} · ${periodLabel}`;
-  document.getElementById('iv-rt').textContent=`${pct}%`;
-  document.getElementById('iv-rt').style.color=ok?'var(--ok)':pct>=50?'var(--mid)':'var(--low)';
-  document.getElementById('iv-rt-sub').textContent=`접속 ${cnt}일 + 면제 ${excCnt}일 / 목표 ${kpiTarget}회 (${ok?'달성':'미달성'})`;
-
-  // 달력 렌더
-  const months=new Set();
-  for(const dt of allD){const[y,m]=dt.split('-');months.add(`${y}-${m}`);}
-  const today=fmtD(new Date());
-  let calH='';
-  for(const ym of[...months].sort()){
-    const[y,m]=ym.split('-').map(Number);
-    const fd=new Date(y,m-1,1).getDay(),ld2=new Date(y,m,0).getDate();
-    const MONTHS_KO=['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
-    calH+=`<div style="margin-bottom:14px"><div style="font-size:13px;font-weight:600;margin-bottom:6px">${y}년 ${MONTHS_KO[m-1]}</div>
-      <div class="cal-grid">${['일','월','화','수','목','금','토'].map(v=>`<div class="cal-hd">${v}</div>`).join('')}
-      ${Array(fd).fill('<div class="cal-day empty"></div>').join('')}`;
-    for(let dd=1;dd<=ld2;dd++){
-      const dt=`${y}-${pad(m)}-${pad(dd)}`;
-      const dow=new Date(y,m-1,dd).getDay(),isWk=[0,6].includes(dow),isFut=dt>today;
-      const isLog=ld.has(dt),isExc=ed.has(dt)&&!isLog,isPend=pd.has(dt)&&!isLog&&!isExc,isRej=rd.has(dt)&&!isLog&&!isExc&&!isPend;
-      const wkS=wkStart(new Date(dt)),wkE=new Date(wkS);wkE.setDate(wkE.getDate()+6);
-      const wkSStr=fmtD(wkS),wkEStr=fmtD(wkE);
-      const weekLogCnt=[...ld].filter(d=>d>=wkSStr&&d<=wkEStr).length+[...ed].filter(d=>d>=wkSStr&&d<=wkEStr).length;
-      let cls='cal-day',extra='';
-      if(isFut) cls+=' future';
-      else if(isExc){cls+=` exc${isWk?' wknd':''}`;extra=HM.has(dt)&&!G.excuses.has(`${empno}|${dt}`)?`title="전사 면제일: ${esc(HM.get(dt))}"`:`onclick="delExcuse('${empno}|${dt}');runIndiv()" title="면제 취소"`;}
-      else if(isPend){cls+=` pend${isWk?' wknd':''}`;extra=`onclick="openExcuseM('${empno}','${dt}','${esc(person.name)}','${esc(person.site)}','${esc(person.dept)}',${weekLogCnt});G.drill={empno:'${empno}',_iv:true}" title="소명 대기 중"`;}
-      else if(isRej){cls+=weekLogCnt>=KPI_WEEK?` rej${isWk?' wknd':''}`:` rej msel${isWk?' wknd':''}`;extra=weekLogCnt>=KPI_WEEK?`title="주간 목표 달성 — 소명 불필요"`:`data-ms="${dt}" title="반려됨 — 클릭/드래그로 선택 후 재소명"`;}
-      else if(isLog){cls+=` ok${isWk?' wknd':''}`;}
-      else if(!isFut&&allD.has(dt)){cls+=weekLogCnt>=KPI_WEEK?` miss${isWk?' wknd':''}`:` miss msel${isWk?' wknd':''}`;extra=weekLogCnt>=KPI_WEEK?`title="주간 목표 달성 — 소명 불필요"`:`data-ms="${dt}" title="클릭/드래그로 여러 날짜 선택 → 일괄 소명"`;}
-      calH+=`<div class="${cls}" ${extra}><span class="dn">${dd}</span>${isExc?`<span class="cal-count">${HM.has(dt)&&!G.excuses.has(`${empno}|${dt}`)?esc(HM.get(dt)).slice(0,4):'면제'}</span>`:isPend?'<span class="cal-count">대기</span>':isRej?'<span class="cal-count">반려</span>':isLog?'<span class="cal-count">✓</span>':''}</div>`;
-    }
-    calH+='</div></div>';
-  }
-  document.getElementById('iv-cal').innerHTML='<div style="font-size:11px;color:var(--tx3);margin-bottom:8px">💡 미접속(분홍) 날짜를 <b>클릭 또는 드래그</b>로 여러 개 선택한 뒤 [일괄 소명]을 누르세요</div>'+calH;
-
-  // 미접속 날짜 목록 — 주간 달성 여부로 버튼 분기, 반려 사유 표시
-  const mD=[...allD].filter(dt=>!ld.has(dt)&&!ed.has(dt)).sort();
-  document.getElementById('iv-miss').innerHTML=mD.length?mD.map(dt=>{
-    const dn=['일','월','화','수','목','금','토'][new Date(dt).getDay()];
-    const wkS=wkStart(new Date(dt)),wkE=new Date(wkS);wkE.setDate(wkE.getDate()+6);
-    const wkSStr=fmtD(wkS),wkEStr=fmtD(wkE);
-    const weekLogCnt=[...ld].filter(d=>d>=wkSStr&&d<=wkEStr).length+[...ed].filter(d=>d>=wkSStr&&d<=wkEStr).length;
-    const isPend=pd.has(dt);
-    const rejObj=rd.get(dt);
-    const achieved=weekLogCnt>=KPI_WEEK;
-    let btnHtml='';
-    if(isPend){
-      btnHtml=`<span class="excuse-pend-badge">⏳ 승인 대기</span>`;
-    }else if(rejObj){
-      return `<div class="miss-item" style="flex-direction:column;align-items:stretch;gap:6px">
-        <div style="display:flex;align-items:center;justify-content:space-between">
-          <span class="miss-date">${dt} (${dn})</span>
-          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
-            <span style="font-size:11px;background:var(--rdl);color:var(--rd);padding:2px 8px;border-radius:8px;font-weight:600">✕ 반려됨</span>
-            <button class="btn bsm" style="color:var(--pu);border-color:var(--pu);font-size:11px"
-              onclick="openExcuseM('${empno}','${dt}','${esc(person.name)}','${esc(person.site)}','${esc(person.dept)}',${weekLogCnt});G.drill={empno:'${empno}',_iv:true}">재소명</button>
-          </div>
-        </div>
-        <div class="miss-rej-box">반려 사유: ${esc(rejObj.rejectReason||'(미입력)')}  <span style="font-size:10px;opacity:.7">${rejObj.rejectedAt||''}</span></div>
-      </div>`;
-    }else if(achieved){
-      btnHtml=`<span style="font-size:11px;color:var(--tx3);background:var(--sf2);padding:2px 8px;border-radius:8px">주간 달성</span>`;
-    }else{
-      btnHtml=`<button class="btn bsm" style="color:var(--pu);border-color:var(--pu)"
-        onclick="openExcuseM('${empno}','${dt}','${esc(person.name)}','${esc(person.site)}','${esc(person.dept)}',${weekLogCnt});G.drill={empno:'${empno}',_iv:true}">소명 입력</button>`;
-    }
-    return `<div class="miss-item"><span class="miss-date">${dt} (${dn})</span>${btnHtml}</div>`;
-  }).join(''):'<div style="color:var(--ok);font-size:13px;padding:8px 0">미접속 날짜 없음 🎉</div>';
-
+  document.getElementById('iv-rt').textContent=`${H.rate}%`;
+  document.getElementById('iv-rt').style.color=H.color;
+  document.getElementById('iv-rt-sub').textContent=`${EV.nP?(ok?'달성':'미달성'):'대상 주 없음'} · 주 ${EV.wOk}/${EV.wN} 달성 (접속 ${EV.tC}일+면제 ${EV.tE}일 · 기준 주 ${KPI_WEEK}회)`;
+  document.getElementById('iv-cal').innerHTML=CAL_TIP+renderWeekCal(empno,person,D,EV,true);
+  document.getElementById('iv-miss').innerHTML=renderMissList(empno,person,D,EV,true);
   document.getElementById('iv-empty').style.display='none';
   document.getElementById('iv-result').style.display='block';
 }
@@ -2507,7 +2569,7 @@ function rFull(){
     const b=r.ok
       ?'<span class="bdg bok">달성</span>'
       :r.total>=1
-      ?'<span class="bdg bwn">미달성</span>'
+      ?`<span class="bdg bwn">미달성${G.periodType!=='week'?` ${r.wkOk}/${r.wkN}주`:''}</span>`
       :'<span class="bdg bfl">미접속</span>';
     return `<tr>
       <td>${r.site}</td><td>${r.dept}</td>
@@ -2518,7 +2580,7 @@ function rFull(){
       <td>${r.excCnt?`<span class="bdg bex">${r.excCnt}</span>`:'-'}</td>
       <td><div class="mb"><span style="min-width:20px;text-align:right;font-weight:700;color:${col}">${r.total}</span>
         <div class="mbg"><div class="mbf" style="width:${Math.min(100,pct)}%;background:${col}"></div></div></div></td>
-      <td style="color:var(--tx3)">${r.kpi||KPI_WEEK}</td><td>${b}</td>
+      <td style="color:var(--tx3)">${G.periodType==='week'?KPI_WEEK:`${r.wkOk}/${r.wkN}주`}</td><td>${b}</td>
       <td><button class="btn bsm" style="font-size:11px;padding:2px 7px" onclick="openDrill('${r.empno}','${r.periodKey}')">상세</button></td>
     </tr>`;
   }).join(''):'<tr><td colspan="11" style="text-align:center;padding:26px;color:var(--tx3)">데이터 없음</td></tr>';
@@ -2528,8 +2590,8 @@ function expCSV(){
   const sf=document.getElementById('fls').value,pf=document.getElementById('flp').value;
   const rows=G.result.filter(r=>!r.ok&&(!sf||r.site===sf)&&(!pf||r.periodKey===pf));
   if(!rows.length){toast('미달성자 없음');return;}
-  const bom='\uFEFF',h='사업장,부서명,사번,성명,기간,실접속,면제,합계,미달성\n';
-  const b=rows.map(r=>`${r.site},${r.dept},${r.empno},${r.name},${r.period},${r.cnt},${r.excCnt},${r.total},${(r.kpi||KPI_WEEK)-r.total}`).join('\n');
+  const bom='\uFEFF',h='사업장,부서명,사번,성명,기간,실접속,면제,합계,달성주,대상주,미달주\n';
+  const b=rows.map(r=>`${r.site},${r.dept},${r.empno},${r.name},${r.period},${r.cnt},${r.excCnt},${r.total},${r.wkOk},${r.wkN},${r.wkN-r.wkOk}`).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bom+h+b],{type:'text/csv;charset=utf-8'}));
   a.download=`ESH_미달성_${pf||'전체'}_${sf||'전사'}.csv`;a.click();toast('CSV 다운로드');
 }
@@ -2673,6 +2735,8 @@ async function checkSitePw(){
 
 // ── 사유소명 페이지 렌더 (사업장별 그룹) ──────────────────────
 function rExcuse(){
+  if(!G.exSel)G.exSel=new Set();
+  const selectable=new Set();G._exSiteKeys={};
   const sfFilter=document.getElementById('exs').value;
   const stFilter=document.getElementById('ex-status-f').value;
   const q=document.getElementById('exq').value.toLowerCase();
@@ -2727,6 +2791,11 @@ function rExcuse(){
     const sp=siteRows.filter(r=>r._status==='pending').length;
     const sa=siteRows.filter(r=>r._status==='approved').length;
     const sr=siteRows.filter(r=>r._status==='rejected').length;
+    const canSite=!locked&&(G.adminMode||!!SITE_TOKENS[site]);
+    const siteSel=canSite?siteRows.filter(r=>r._status==='pending'||r._status==='rejected').map(r=>r.key):[];
+    const sitePend=canSite?siteRows.filter(r=>r._status==='pending').map(r=>r.key):[];
+    G._exSiteKeys[site]=siteSel;siteSel.forEach(k=>selectable.add(k));
+    const allOn=siteSel.length>0&&siteSel.every(k=>G.exSel.has(k));
 
     const tableRows=siteRows.sort((a,b)=>b.date.localeCompare(a.date)).map(r=>{
       const statusBadge=r._status==='pending'
@@ -2751,10 +2820,13 @@ function rExcuse(){
         rejectBtn=`<span style="font-size:11px;color:var(--tx3)">-</span>`;
       }
 
-      return `<tr>
+      const chk=(canApprove&&(r._status==='pending'||r._status==='rejected'))
+        ?`<input type="checkbox" data-key="${r.key}" ${G.exSel.has(r.key)?'checked':''} onchange="exToggle(this)" style="cursor:pointer;width:15px;height:15px">`:'';
+      return `<tr${G.exSel.has(r.key)?' style="background:var(--bll)"':''}>
+        <td style="text-align:center">${chk}</td>
         <td style="font-size:12px;color:var(--tx2)">${esc(r.dept||'-')}</td>
         <td style="font-size:12px;color:var(--tx2)">${r.empno}</td>
-        <td><span class="row-link" onclick="openDrill('${r.empno}')">${esc(r.name)}</span></td>
+        <td><span class="row-link" onclick="openDrill('${r.empno}',null,'${r.date}')" title="${r.date} 중심으로 달력 보기">${esc(r.name)}</span></td>
         <td style="font-weight:600">${r.date}</td>
         <td style="max-width:160px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.reason)}</td>
         <td style="font-size:12px;color:var(--tx2)">${esc(r.regBy||'-')}</td>
@@ -2779,6 +2851,7 @@ function rExcuse(){
           대기: <span class="s-pend">${sp}건</span> &nbsp;
           반려: <span class="s-rej">${sr}건</span>
         </span>
+        ${sitePend.length?`<button class="btn bp bsm" style="margin-left:auto;font-size:11px" onclick="exBulkApproveSite('${esc(site)}')">✓ 대기 ${sitePend.length}건 전체 승인</button>`:''}
         ${SITE_LOCKED.has(site)&&!G.adminMode&&!SITE_TOKENS[site]?
           `<button class="btn bsm" style="margin-left:auto;font-size:11px" onclick="exUnlockSite('${esc(site)}')">🔓 인증</button>`
           :''}
@@ -2787,6 +2860,7 @@ function rExcuse(){
         <table>
           <thead>
             <tr>
+              <th rowspan="2" style="width:34px;text-align:center">${siteSel.length?`<input type="checkbox" ${allOn?'checked':''} onchange="exToggleSite('${esc(site)}',this.checked)" title="이 사업장 대기·반려건 전체 선택" style="cursor:pointer;width:15px;height:15px">`:''}</th>
               <th rowspan="2">부서명</th>
               <th rowspan="2">사번</th>
               <th rowspan="2">성명</th>
@@ -2804,11 +2878,96 @@ function rExcuse(){
               <th style="text-align:center;background:var(--ok-bg);font-size:11px;color:var(--rd)">반려/취소</th>
             </tr>
           </thead>
-          <tbody>${tableRows||'<tr><td colspan="11" style="text-align:center;padding:16px;color:var(--tx3)">해당 건 없음</td></tr>'}</tbody>
+          <tbody>${tableRows||'<tr><td colspan="12" style="text-align:center;padding:16px;color:var(--tx3)">해당 건 없음</td></tr>'}</tbody>
         </table>
       </div>`}
     </div>`;
   }).join('');
+  for(const k of [...G.exSel])if(!selectable.has(k))G.exSel.delete(k);   // 필터로 숨겨진 선택은 해제
+  exSelUpdate();
+}
+
+// ── 소명 일괄승인 ───────────────────────────────────────────
+function exSelUpdate(){
+  const n=G.exSel?G.exSel.size:0;
+  const b=document.getElementById('ex-bulk-btn'),c=document.getElementById('ex-bulk-clr');
+  if(b)b.style.display=n?'inline-flex':'none';
+  if(c)c.style.display=n?'inline-flex':'none';
+  const cn=document.getElementById('ex-bulk-cnt');if(cn)cn.textContent=n;
+}
+function exToggle(el){
+  const k=el.dataset.key;if(el.checked)G.exSel.add(k);else G.exSel.delete(k);
+  const tr=el.closest('tr');if(tr)tr.style.background=el.checked?'var(--bll)':'';
+  exSelUpdate();
+}
+function exToggleSite(site,on){
+  (G._exSiteKeys[site]||[]).forEach(k=>{if(on)G.exSel.add(k);else G.exSel.delete(k);});
+  rExcuse();
+}
+function exBulkApproveSel(){exBulkApprove([...G.exSel]);}
+function exBulkApproveSite(site){
+  exBulkApprove((G._exSiteKeys[site]||[]).filter(k=>{const p=G.pendingExcuses.get(k);return p&&p._status==='pending';}));
+}
+async function exBulkApprove(keys){
+  if(G._bulkBusy){toast('이미 처리 중입니다');return;}
+  keys=keys.filter(k=>{const p=G.pendingExcuses.get(k);return p&&(p._status==='pending'||p._status==='rejected');});
+  if(!keys.length){toast('승인할 항목이 없습니다');return;}
+  // 사업장별로 묶음 (사업장 담당자 토큰은 해당 사업장만 승인 가능)
+  const bySite=new Map();let noAuth=0;
+  for(const k of keys){
+    const p=G.pendingExcuses.get(k);
+    if(!decToken(p.site)){noAuth++;continue;}
+    if(!bySite.has(p.site))bySite.set(p.site,[]);
+    bySite.get(p.site).push(k);
+  }
+  const n=keys.length-noAuth;
+  if(!n){toast('⚠ 사업장 인증이 필요합니다');return;}
+  const rej=keys.filter(k=>G.pendingExcuses.get(k)._status==='rejected').length;
+  const siteTxt=[...bySite].map(([s,ks])=>`· ${s}: ${ks.length}건`).join('\n');
+  if(!confirm(`소명 ${n}건을 일괄 승인합니다.\n\n${siteTxt}`+
+    (rej?`\n\n※ 반려 상태 ${rej}건도 승인으로 전환됩니다.`:'')+
+    (noAuth?`\n※ 인증되지 않은 사업장 ${noAuth}건은 제외됩니다.`:'')+'\n\n계속할까요?'))return;
+  G._bulkBusy=true;
+  const btn=document.getElementById('ex-bulk-btn');if(btn)btn.disabled=true;
+  let okN=0,done=0;const fail=[];
+  try{
+    for(const[site,ks] of bySite){
+      const tk=decToken(site);
+      for(let i=0;i<ks.length;i+=60){                   // 서버 1회 최대 62건
+        const chunk=ks.slice(i,i+60);
+        toast(`⏳ 일괄 승인 중... ${done}/${n}`);
+        const items=chunk.map(k=>{const p=G.pendingExcuses.get(k);return{empno:p.empno,date:p.date,_status:'approved'};});
+        let res=await api(null,{action:'saveExcuses',token:tk,items});
+        let results=null;
+        if(res&&res.error==='unknown_action'){         // 구버전 서버: 한 건씩
+          results=[];
+          for(const it of items){const r1=await api(null,{action:'saveExcuse',token:tk,data:it});results.push(r1&&!r1.error?{ok:true}:{ok:false,message:(r1&&r1.message)||'서버 응답 없음'});}
+        }else if(res&&Array.isArray(res.results))results=res.results;
+        else{
+          if(res&&res.error==='auth'){decFail(res,site,tk);}
+          chunk.forEach(k=>fail.push({k,msg:(res&&res.message)||'서버 응답 없음'}));
+          done+=chunk.length;continue;
+        }
+        const now=new Date().toLocaleString('ko-KR');
+        results.forEach((r,j)=>{
+          const k=chunk[j];
+          if(r&&r.ok){
+            const p=G.pendingExcuses.get(k);
+            G.excuses.set(k,{...p,_status:'approved',approvedAt:now,rejectedAt:'',rejectReason:''});
+            G.pendingExcuses.delete(k);G.exSel.delete(k);okN++;
+          }else fail.push({k,msg:(r&&r.message)||'처리 실패'});
+        });
+        done+=chunk.length;
+      }
+    }
+  }finally{
+    G._bulkBusy=false;if(btn)btn.disabled=false;
+  }
+  recomp();rExcuse();
+  if(fail.length){
+    const f=fail[0],p=G.pendingExcuses.get(f.k);
+    toast(`⚠ ${okN}건 승인 / ${fail.length}건 실패 — ${p?p.name+' '+p.date+' ':''}${f.msg}`);
+  }else toast(`✓ ${okN}건 일괄 승인 완료`);
 }
 
 // 사업장 인증 팝업 (인라인 처리)
@@ -2939,7 +3098,7 @@ async function submitReject(){
   G.pendingExcuses.set(key,{...pend,_status:'rejected',rejectReason:reason,rejectedAt:new Date().toLocaleString('ko-KR')});
   toast(`반려 처리 완료 — ${pend.name} ${pend.date}`);
   rExcuse();
-  if(G.drill)openDrill(G.drill.empno);
+  redrawDrill();
 }
 
 let G_refSort={k:'site',a:true};
@@ -3019,8 +3178,7 @@ const LD={
   // 단계별 누적 진행률 (경험적 가중치)
   steps:{
     '설정 로드 중...':        {pct:15, sub:'LOADING CONFIGURATION'},
-    '대상자 · 사유 데이터 로드 중...': {pct:35, sub:'FETCHING MEMBER & EXCUSE DATA'},
-    '접속로그 로드 중...':    {pct:85, sub:'SYNCING ACCESS LOGS'},
+    '대상자 · 사유 · 접속로그 로드 중...': {pct:85, sub:'FETCHING MEMBERS · EXCUSES · ACCESS LOGS'},
     'Sheets 동기화 중...':    {pct:92, sub:'SYNCING TO SHEETS'},
   },
   cur:0, curStep:'', timer:null
